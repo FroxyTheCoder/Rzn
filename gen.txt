@@ -1,0 +1,385 @@
+import asyncio
+import json
+import re
+import time
+import random
+import string
+import requests
+import os
+from datetime import datetime
+from qubrixa_mail import QubrixaMail
+
+# TOKEN GEN BANNER
+BANNER = """
+в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•— в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•— в–Ҳв–Ҳв•—  в–Ҳв–Ҳв•—в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•—в–Ҳв–Ҳв–Ҳв•—   в–Ҳв–Ҳв•— в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•— в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•—в–Ҳв–Ҳв–Ҳв•—   в–Ҳв–Ҳв•—
+в•ҡв•җв•җв–Ҳв–Ҳв•”в•җв•җв•қв–Ҳв–Ҳв•”в•җв•җв•җв–Ҳв–Ҳв•—в–Ҳв–Ҳв•‘ в–Ҳв–Ҳв•”в•қв–Ҳв–Ҳв•”в•җв•җв•җв•җв•қв–Ҳв–Ҳв–Ҳв–Ҳв•—  в–Ҳв–Ҳв•‘в–Ҳв–Ҳв•”в•җв•җв•җв•җв•қ в–Ҳв–Ҳв•”в•җв•җв•җв•җв•қв–Ҳв–Ҳв–Ҳв–Ҳв•—  в–Ҳв–Ҳв•‘
+   в–Ҳв–Ҳв•‘   в–Ҳв–Ҳв•‘   в–Ҳв–Ҳв•‘в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•”в•қ в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•—  в–Ҳв–Ҳв•”в–Ҳв–Ҳв•— в–Ҳв–Ҳв•‘в–Ҳв–Ҳв•‘  в–Ҳв–Ҳв–Ҳв•—в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•—  в–Ҳв–Ҳв•”в–Ҳв–Ҳв•— в–Ҳв–Ҳв•‘
+   в–Ҳв–Ҳв•‘   в–Ҳв–Ҳв•‘   в–Ҳв–Ҳв•‘в–Ҳв–Ҳв•”в•җв–Ҳв–Ҳв•— в–Ҳв–Ҳв•”в•җв•җв•қ  в–Ҳв–Ҳв•‘в•ҡв–Ҳв–Ҳв•—в–Ҳв–Ҳв•‘в–Ҳв–Ҳв•‘   в–Ҳв–Ҳв•‘в–Ҳв–Ҳв•”в•җв•җв•қ  в–Ҳв–Ҳв•‘в•ҡв–Ҳв–Ҳв•—в–Ҳв–Ҳв•‘
+   в–Ҳв–Ҳв•‘   в•ҡв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•”в•қв–Ҳв–Ҳв•‘  в–Ҳв–Ҳв•—в–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•—в–Ҳв–Ҳв•‘ в•ҡв–Ҳв–Ҳв–Ҳв–Ҳв•‘в•ҡв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•”в•қв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв–Ҳв•—в–Ҳв–Ҳв•‘ в•ҡв–Ҳв–Ҳв–Ҳв–Ҳв•‘
+   в•ҡв•җв•қ    в•ҡв•җв•җв•җв•җв•җв•қ в•ҡв•җв•қ  в•ҡв•җв•қв•ҡв•җв•җв•җв•җв•җв•җв•қв•ҡв•җв•қ  в•ҡв•җв•җв•җв•қ в•ҡв•җв•җв•җв•җв•җв•қ в•ҡв•җв•җв•җв•җв•җв•җв•қв•ҡв•җв•қ  в•ҡв•җв•җв•җв•қ
+"""
+
+session = requests.Session()
+rate_limit = False
+page = None
+auth_token = None
+verify_event = asyncio.Event()
+
+BLOCKED_DOMAINS = ["chessgameland.com"]
+TOKENS_FILE = "tokens.txt"
+
+# Qubrixa Mail client (API Key yahan daal)
+QUBRIXA_API_KEY = "sk_live_YOUR_KEY_HERE"
+mail = QubrixaMail(
+    base_url="https://mail.qubrixa.in/api/v1",
+    api_key=QUBRIXA_API_KEY,
+)
+
+def clog(level: str, msg: str):
+    level = level.lower()
+    if level == "warn":
+        level = "warning"
+    timestamp = datetime.now().strftime("%H:%M:%S")
+    print(f"[{timestamp}] | [{level.upper():^5}] | {msg}")
+
+def show_banner():
+    os.system('cls' if os.name == 'nt' else 'clear')
+    colors = ["cyan"] * 6
+    banner_lines = BANNER.strip().split('\n')
+    for i, line in enumerate(banner_lines):
+        color = colors[i] if i < len(colors) else "cyan"
+        if color == "cyan":
+            print(f"\033[96m{line}\033[0m")
+        else:
+            print(line)
+    print("\n" + "в•җ" * 60)
+    clog("info", "рҹҡҖ Starting Token Generator...")
+    clog("info", f"рҹ“Ғ Tokens will be saved to: {TOKENS_FILE}")
+    print("в•җ" * 60 + "\n")
+
+def random_username(length=12):
+    return "".join(random.choices(string.ascii_letters, k=length)).lower()
+
+def random_password(length=12):
+    base = "kenz"
+    random_chars = ''.join(random.choices(string.ascii_letters + string.digits, k=length-4))
+    return (base + random_chars).lower()
+
+async def select_birthday_simple(page):
+    months = ["January", "February", "March", "April", "May", "June",
+              "July", "August", "September", "October", "November", "December"]
+    year = random.randint(1995, 1999)
+    month = random.randint(1, 12)
+    day = random.randint(1, 28)
+    month_name = months[month - 1]
+    clog("info", f"рҹ“… Selecting birthday: {day} {month_name} {year}")
+    try:
+        month_selectors = ['[aria-label*="month"]', '[placeholder*="month"]', 'select[name*="month"]', 'div[class*="month"]', 'button:has-text("Month")']
+        month_selected = False
+        for selector in month_selectors:
+            try:
+                if await page.locator(selector).count() > 0:
+                    await page.locator(selector).first.click()
+                    await asyncio.sleep(0.5)
+                    await page.locator(f'div[role="option"]:has-text("{month_name}")').first.click()
+                    await asyncio.sleep(0.5)
+                    clog("success", f"вң… Month selected: {month_name}")
+                    month_selected = True
+                    break
+            except:
+                continue
+        if not month_selected:
+            try:
+                await page.evaluate(f"""() => {{ const monthSelect = document.querySelector('select[name*="month"], [aria-label*="month"]'); if (monthSelect && monthSelect.tagName === 'SELECT') {{ monthSelect.value = "{month}"; monthSelect.dispatchEvent(new Event('change', {{ bubbles: true }})); }} }}""")
+                clog("info", f"рҹ“қ Month set via JavaScript: {month}")
+            except:
+                clog("warning", "вҡ пёҸ Could not select month")
+        day_selectors = ['[aria-label*="day"]', '[placeholder*="day"]', 'select[name*="day"]', 'div[class*="day"]', 'button:has-text("Day")']
+        day_selected = False
+        for selector in day_selectors:
+            try:
+                if await page.locator(selector).count() > 0:
+                    await page.locator(selector).first.click()
+                    await asyncio.sleep(0.5)
+                    await page.locator(f'div[role="option"]:has-text("{day}")').first.click()
+                    await asyncio.sleep(0.5)
+                    clog("success", f"вң… Day selected: {day}")
+                    day_selected = True
+                    break
+            except:
+                continue
+        if not day_selected:
+            try:
+                await page.evaluate(f"""() => {{ const daySelect = document.querySelector('select[name*="day"], [aria-label*="day"]'); if (daySelect && daySelect.tagName === 'SELECT') {{ daySelect.value = "{day}"; daySelect.dispatchEvent(new Event('change', {{ bubbles: true }})); }} }}""")
+                clog("info", f"рҹ“қ Day set via JavaScript: {day}")
+            except:
+                clog("warning", "вҡ пёҸ Could not select day")
+        year_selectors = ['[aria-label*="year"]', '[placeholder*="year"]', 'select[name*="year"]', 'div[class*="year"]', 'button:has-text("Year")']
+        year_selected = False
+        for selector in year_selectors:
+            try:
+                if await page.locator(selector).count() > 0:
+                    await page.locator(selector).first.click()
+                    await asyncio.sleep(0.5)
+                    await page.locator(f'div[role="option"]:has-text("{year}")').first.click()
+                    await asyncio.sleep(0.5)
+                    clog("success", f"вң… Year selected: {year}")
+                    year_selected = True
+                    break
+            except:
+                continue
+        if not year_selected:
+            try:
+                await page.evaluate(f"""() => {{ const yearSelect = document.querySelector('select[name*="year"], [aria-label*="year"]'); if (yearSelect && yearSelect.tagName === 'SELECT') {{ yearSelect.value = "{year}"; yearSelect.dispatchEvent(new Event('change', {{ bubbles: true }})); }} }}""")
+                clog("info", f"рҹ“қ Year set via JavaScript: {year}")
+            except:
+                clog("warning", "вҡ пёҸ Could not select year")
+        clog("success", f"вң… Birthday selected: {day}/{month}/{year}")
+        return True
+    except Exception as e:
+        clog("error", f"вқҢ Error selecting birthday: {e}")
+        return False
+
+def save_token(email, password, token):
+    try:
+        os.makedirs(os.path.dirname(TOKENS_FILE) if os.path.dirname(TOKENS_FILE) else '.', exist_ok=True)
+        token_entry = f"{email}:{password}:{token}\n"
+        token_exists = False
+        if os.path.exists(TOKENS_FILE):
+            with open(TOKENS_FILE, 'r', encoding='utf-8') as f:
+                if token in f.read():
+                    token_exists = True
+        if not token_exists:
+            with open(TOKENS_FILE, 'a', encoding='utf-8') as f:
+                timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                f.write(f"# Generated at: {timestamp}\n")
+                f.write(token_entry)
+                f.write("#" * 50 + "\n\n")
+            clog("success", f"вң… Token saved to {TOKENS_FILE}")
+            show_token_stats()
+            return True
+        else:
+            clog("warning", f"вҡ пёҸ Token already exists in {TOKENS_FILE}")
+            return False
+    except Exception as e:
+        clog("error", f"вқҢ Error saving token: {e}")
+        return False
+
+def show_token_stats():
+    try:
+        if os.path.exists(TOKENS_FILE):
+            with open(TOKENS_FILE, 'r', encoding='utf-8') as f:
+                lines = f.readlines()
+                token_lines = [line for line in lines if ':' in line and not line.startswith('#')]
+                if token_lines:
+                    clog("info", f"рҹ“Ҡ Total tokens in {TOKENS_FILE}: {len(token_lines)}")
+        else:
+            clog("info", f"рҹ“Ғ {TOKENS_FILE} created - First token will be saved here")
+    except Exception as e:
+        clog("error", f"вқҢ Error reading token stats: {e}")
+
+def is_blocked_domain(email):
+    domain = email.split("@")[-1].lower()
+    return any(domain == b or domain.endswith("." + b) for b in BLOCKED_DOMAINS)
+
+class Kasawa:
+    @staticmethod
+    def get_email():
+        """Qubrixa se naya inbox banao"""
+        try:
+            inbox = mail.create_inbox(expires_in_seconds=3600)
+            email = inbox.address
+            password = random_password(12)
+            clog("info", f"[Qubrixa] New email: {email}")
+            return {"email": email, "token": inbox.id, "password": password, "inbox_obj": inbox}
+        except Exception as e:
+            clog("error", f"[Qubrixa] Error creating inbox: {e}")
+            fallback_email = f"fallback{random.randint(100,999)}@example.com"
+            clog("warn", f"[Qubrixa] Using fallback email: {fallback_email}")
+            return {"email": fallback_email, "token": None, "password": random_password(12), "inbox_obj": None}
+
+    @staticmethod
+    def get_inbox_data(email_info, timeout=180):
+        """Qubrixa se verification link poll karo"""
+        inbox = email_info.get("inbox_obj") if isinstance(email_info, dict) else None
+        if not inbox:
+            clog("warning", "[Qubrixa] No inbox object available")
+            return None
+
+        start = time.time()
+        attempt = 0
+        clog("info", "[Qubrixa] Polling inbox for verification email...")
+
+        while time.time() - start < timeout:
+            attempt += 1
+            time.sleep(1.5)
+            try:
+                msgs = mail.list_messages(inbox, limit=10)
+                for msg in msgs:
+                    subject = (msg.subject or "").lower()
+                    if "discord" in subject and ("verify" in subject or "verification" in subject):
+                        # Full message fetch
+                        full = mail.get_message(inbox, msg.id)
+                        content = (full.text or "") + (full.html or "")
+                        patterns = [
+                            r'https://click\.discord\.com/ls/click\?[^\s"<]+',
+                            r'https://discord\.com/verify[^\s"<]+',
+                            r'https://discord\.com/api/v9/auth/verify[^\s"<]+',
+                        ]
+                        for p in patterns:
+                            links = re.findall(p, content)
+                            if links:
+                                clog("success", "[Qubrixa] Found verification link!")
+                                return links[0]
+            except Exception as e:
+                clog("error", f"[Qubrixa] Error checking inbox (attempt {attempt}): {e}")
+
+        clog("warning", "[Qubrixa] Verification email not found in time")
+        return None
+
+async def _handle_request2(request):
+    global page, auth_token
+    if not rate_limit and "https://discord.com/api/v9/auth/register" in request.url:
+        response = await request.response()
+        response_body = await response.text() if response else "No response body"
+        try:
+            response_body_json = json.loads(response_body)
+        except json.JSONDecodeError:
+            response_body_json = {"raw": response_body}
+        if "retry_after" in response_body_json:
+            try:
+                retry_time = int(response_body_json["retry_after"])
+            except Exception:
+                retry_time = 5
+            for i in range(retry_time, 0, -1):
+                clog("info", f"Retrying in {i} seconds...")
+                time.sleep(1)
+            try:
+                await page.locator("button[type='submit']").click()
+                await asyncio.sleep(2)
+                await page.wait_for_url("https://discord.com/channels/@me", timeout=10000)
+            except Exception as e:
+                clog("error", f"[RequestHandler] Error during retry flow: {e}")
+        if "token" in response_body_json:
+            clog("info", f"Token: {response_body_json['token'][:50]}...")
+            auth_token = response_body_json["token"]
+
+async def _handle_response(response):
+    if "https://discord.com/api/v9/auth/verify" in response.url:
+        if response.status == 200:
+            if response.request.headers.get("authorization"):
+                verify_event.set()
+
+async def start():
+    global page, auth_token
+    show_banner()
+
+    infomail = Kasawa.get_email()
+    username = random_username()
+
+    clog("info", f"рҹ“§ Email: {infomail['email']}")
+    clog("info", f"рҹ‘Ө Username: {username}")
+    clog("info", f"рҹ”‘ Password: {infomail['password']}")
+    print("в”Җ" * 50)
+
+    try:
+        from playwright.async_api import async_playwright
+        playwrights = await async_playwright().start()
+        browser = await playwrights.chromium.launch(headless=False)
+        context = await browser.new_context(locale="en-US")
+        page = await context.new_page()
+        page.on("requestfinished", _handle_request2)
+
+        await page.goto("https://discord.com/register")
+        await page.wait_for_url("https://discord.com/register", timeout=30000)
+
+        await page.locator("input[name='email']").fill(infomail["email"])
+        await page.locator("input[name='global_name']").fill(username)
+        await page.locator("input[name='username']").fill(username)
+        await page.locator("input[name='password']").fill(infomail["password"])
+        await select_birthday_simple(page)
+
+        await page.locator("button[type='submit']").click()
+        await asyncio.sleep(5)
+
+        try:
+            await page.wait_for_url("https://discord.com/channels/@me", timeout=30000)
+            clog("success", "вң… Registration successful!")
+        except:
+            clog("warning", "вҡ пёҸ Registration may not be complete, checking...")
+
+        # Qubrixa se verification link
+        inboxmail = Kasawa.get_inbox_data(infomail)
+        if inboxmail:
+            clog("info", f"рҹ“Ё Verification email found")
+            page2 = await context.new_page()
+            page2.on("response", _handle_response)
+            try:
+                await page2.goto(inboxmail, timeout=60000)
+                await asyncio.sleep(3)
+                try:
+                    await asyncio.wait_for(verify_event.wait(), timeout=30)
+                    clog("success", "вң… Email verification successful!")
+                except asyncio.TimeoutError:
+                    clog("error", "вқҢ Email verification timeout")
+            except Exception as e:
+                clog("error", f"вқҢ Email verification error: {e}")
+            finally:
+                await page2.close()
+                verify_event.clear()
+        else:
+            clog("error", "вқҢ No verification email found")
+
+        if auth_token:
+            try:
+                await page.locator("div.defaultColor__4bd52:text('Create My Own')").click(timeout=5000)
+                await asyncio.sleep(1)
+                await page.locator("a:has-text('Skip this question')").click(timeout=5000)
+                await asyncio.sleep(1)
+                await page.locator("button:has-text('Create')").click(timeout=5000)
+                await asyncio.sleep(1)
+            except:
+                clog("warning", "вҡ пёҸ Could not complete server creation, but token is available")
+
+            saved = save_token(infomail['email'], infomail['password'], auth_token)
+            if saved:
+                print("\n" + "в•җ" * 60)
+                clog("success", "рҹҺү TOKEN SUCCESSFULLY GENERATED!")
+                clog("info", f"рҹ“Ғ Saved to: {TOKENS_FILE}")
+                clog("info", f"рҹ“§ Email: {infomail['email']}")
+                print("в•җ" * 60 + "\n")
+            else:
+                clog("warning", "вҡ пёҸ Token not saved (already exists or error)")
+        else:
+            clog("error", "вқҢ No token generated!")
+
+        print("\n" + "в•җ" * 60)
+        if auth_token:
+            clog("success", f"вң… Token generation complete!")
+        else:
+            clog("warning", f"вқҸ Token generation failed!")
+        print("в•җ" * 60)
+
+        await asyncio.sleep(5)
+        await browser.close()
+
+    except ImportError as e:
+        clog("error", f"вқҢ Playwright not installed: {e}")
+        return
+    except Exception as e:
+        clog("error", f"вқҢ Error in start function: {e}")
+
+if __name__ == "__main__":
+    show_banner()
+    clog("info", f"рҹ“Ӯ Current directory: {os.getcwd()}")
+    clog("info", f"рҹ“„ Token file: {os.path.join(os.getcwd(), TOKENS_FILE)}")
+    while True:
+        try:
+            asyncio.run(start())
+        except KeyboardInterrupt:
+            clog("warning", "рҹ‘Ӣ Process interrupted by user")
+            break
+        except Exception as e:
+            clog("error", f"вқҢ Main error: {e}")
+            clog("info", "рҹ”„ Restarting in 45 seconds...")
+        time.sleep(45)
